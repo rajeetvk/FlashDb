@@ -114,3 +114,34 @@ TEST(cmd_flushall)
     CHECK_EQ(run(h, {"FLUSHALL"}), string("+OK\r\n"));
     CHECK_EQ(run(h, {"DBSIZE"}), string(":0\r\n"));
 }
+
+TEST(cmd_peek_keys_stats)
+{
+    Database db("", 4);
+    CommandHandler h(db);
+    run(h, {"SET", "a", "1"});
+    run(h, {"SET", "b", "2"});
+    CHECK_EQ(run(h, {"PEEK", "a"}), string("$1\r\n1\r\n"));
+    CHECK_EQ(run(h, {"PEEK", "zzz"}), string("$-1\r\n"));
+    CHECK_EQ(run(h, {"KEYS"}), string("*2\r\n$1\r\nb\r\n$1\r\na\r\n"));
+    run(h, {"GET", "a"});
+    CHECK_EQ(run(h, {"KEYS", "*"}), string("*2\r\n$1\r\na\r\n$1\r\nb\r\n"));
+    CHECK(run(h, {"KEYS", "user:*"})[0] == '-');
+    run(h, {"GET", "missing"});
+    CHECK_EQ(run(h, {"STATS"}), string("+keys:2,capacity:4,hits:1,misses:1,evictions:0\r\n"));
+}
+
+TEST(cmd_expireat)
+{
+    Database db("", 0);
+    CommandHandler h(db);
+    run(h, {"SET", "k", "v"});
+    long long in_100s = Database::nowMs() / 1000 + 100;
+    CHECK_EQ(run(h, {"EXPIREAT", "k", to_string(in_100s)}), string(":1\r\n"));
+    string ttl = run(h, {"TTL", "k"});
+    CHECK(ttl == ":100\r\n" || ttl == ":99\r\n");
+    CHECK_EQ(run(h, {"EXPIREAT", "nope", to_string(in_100s)}), string(":0\r\n"));
+    CHECK_EQ(run(h, {"EXPIREAT", "k", "1"}), string(":1\r\n")); // past time deletes the key
+    CHECK_EQ(run(h, {"GET", "k"}), string("$-1\r\n"));
+    CHECK_EQ(run(h, {"EXPIREAT", "k", "abc"}).substr(0, 4), string("-ERR"));
+}
