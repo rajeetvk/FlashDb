@@ -12,3 +12,8 @@ if(Python3_Interpreter_FOUND)
   add_test(NAME integration_tests
     COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/integration_test.py $<TARGET_FILE:flashdb-server>)
 endif()
+
+if(Python3_Interpreter_FOUND)
+  add_test(NAME fuzz_tests
+    COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/fuzz_test.py $<TARGET_FILE:flashdb-server>)
+endif()
