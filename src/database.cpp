@@ -10,7 +10,8 @@ long long Database::nowMs()
 }
 
 Database::Database(string aof_path, size_t capacity)
-    : aof_path(aof_path), capacity(capacity), loading(false), evicted_keys(0)
+    : aof_path(aof_path), capacity(capacity), loading(false), evicted_keys(0),
+      keyspace_hits(0), keyspace_misses(0)
 {
     if(aof_path.empty())
     {
@@ -185,18 +186,48 @@ bool Database::get(const string& key,string& value)
     auto it = store.find(key);
     if(it==store.end())
     {
+        keyspace_misses++;
         return false;
     }
     if(isExpired(it->second))
     {
         // Lazy expiration: the key is only deleted when someone touches it.
         del(key);
+        keyspace_misses++;
         return false;
     }
 
     lru_dll.splice(lru_dll.begin(),lru_dll,it->second.lru_it);
     value = it->second.value;
+    keyspace_hits++;
     return true;
+}
+
+bool Database::peek(const string& key,string& value)
+{
+    auto it = store.find(key);
+    if(it==store.end() || isExpired(it->second))
+    {
+        return false;
+    }
+    value = it->second.value;
+    return true;
+}
+
+vector<string> Database::keys()
+{
+    // Walk the LRU list from head (MRU) to tail (LRU), dropping anything
+    // that has expired on the way.
+    vector<string> out;
+    out.reserve(store.size());
+    vector<string> expired;
+    for(const string& key : lru_dll)
+    {
+        if(isExpired(store[key])) expired.push_back(key);
+        else out.push_back(key);
+    }
+    for(const string& key : expired) del(key);
+    return out;
 }
 
 bool Database::del(const string& key)

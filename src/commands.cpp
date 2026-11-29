@@ -116,6 +116,33 @@ string CommandHandler::execute(const vector<string>& tokens)
         if (!db.get(tokens[1], value)) return REPLY_NIL;
         return resp::bulk(value);
     }
+    else if (command == "PEEK")
+    {
+        // Debug read: returns the value without promoting the key in the LRU
+        // list, so you can look at the cache without changing what gets evicted.
+        if (argc != 2) return wrongArgs(command);
+        string value;
+        if (!db.peek(tokens[1], value)) return REPLY_NIL;
+        return resp::bulk(value);
+    }
+    else if (command == "KEYS")
+    {
+        // Only "KEYS" and "KEYS *" are supported (no glob patterns yet).
+        // The order is the LRU order: most recently used first.
+        if (argc > 2) return wrongArgs(command);
+        if (argc == 2 && tokens[1] != "*")
+            return resp::error("ERR only the '*' pattern is supported");
+        return resp::array(db.keys());
+    }
+    else if (command == "STATS")
+    {
+        string stats = "keys:" + to_string(db.size()) +
+                       ",capacity:" + to_string(db.getCapacity()) +
+                       ",hits:" + to_string(db.hits()) +
+                       ",misses:" + to_string(db.misses()) +
+                       ",evictions:" + to_string(db.evictions());
+        return resp::simple(stats);
+    }
     else if (command == "DEL")
     {
         if (argc < 2) return wrongArgs(command);
@@ -144,6 +171,15 @@ string CommandHandler::execute(const vector<string>& tokens)
             return resp::error("ERR value is not an integer or out of range");
         bool ok = (command == "EXPIRE") ? db.expire(tokens[1], n) : db.pexpire(tokens[1], n);
         return resp::integer(ok ? 1 : 0);
+    }
+    else if (command == "EXPIREAT" || command == "PEXPIREAT")
+    {
+        if (argc != 3) return wrongArgs(command);
+        long long t = 0;
+        if (!toInteger(tokens[2], t))
+            return resp::error("ERR value is not an integer or out of range");
+        long long unix_ms = (command == "EXPIREAT") ? t * 1000 : t;
+        return resp::integer(db.pexpireAt(tokens[1], unix_ms) ? 1 : 0);
     }
     else if (command == "TTL" || command == "PTTL")
     {
@@ -188,6 +224,8 @@ string CommandHandler::execute(const vector<string>& tokens)
         string info = "# Server\r\nflashdb_version:1.0.0\r\n"
                       "# Stats\r\ntotal_commands_processed:" + to_string(commands_processed) + "\r\n"
                       "evicted_keys:" + to_string(db.evictions()) + "\r\n"
+                      "keyspace_hits:" + to_string(db.hits()) + "\r\n"
+                      "keyspace_misses:" + to_string(db.misses()) + "\r\n"
                       "# Memory\r\nmaxkeys:" + to_string(db.getCapacity()) + "\r\n"
                       "# Keyspace\r\ndb0:keys=" + to_string(db.size()) + "\r\n";
         return resp::bulk(info);

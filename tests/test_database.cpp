@@ -205,3 +205,56 @@ TEST(db_aof_reads_legacy_inline_format)
     CHECK(db.exists("b"));
     remove(path.c_str());
 }
+
+TEST(db_peek_does_not_change_lru_or_stats)
+{
+    Database db("", 2);
+    db.set("a", "1");
+    db.set("b", "2");
+    string v;
+    CHECK(db.peek("a", v));
+    CHECK_EQ(v, string("1"));
+    CHECK(!db.peek("missing", v));
+    CHECK_EQ(db.hits(), 0ull);
+    CHECK_EQ(db.misses(), 0ull);
+    // "a" is still the LRU key, so it is the one that gets evicted
+    db.set("c", "3");
+    CHECK(!db.exists("a"));
+    CHECK(db.exists("b"));
+}
+
+TEST(db_keys_in_lru_order)
+{
+    Database db("", 0);
+    db.set("a", "1");
+    db.set("b", "2");
+    db.set("c", "3");
+    string v;
+    db.get("a", v);
+    vector<string> expected = {"a", "c", "b"};
+    CHECK(db.keys() == expected);
+}
+
+TEST(db_keys_skips_expired)
+{
+    Database db("", 0);
+    db.set("live", "1");
+    db.set("dead", "2");
+    db.pexpire("dead", 20);
+    this_thread::sleep_for(chrono::milliseconds(40));
+    vector<string> expected = {"live"};
+    CHECK(db.keys() == expected);
+    CHECK_EQ(db.size(), (size_t)1);
+}
+
+TEST(db_hit_miss_counters)
+{
+    Database db("", 0);
+    string v;
+    db.set("a", "1");
+    db.get("a", v);
+    db.get("a", v);
+    db.get("nope", v);
+    CHECK_EQ(db.hits(), 2ull);
+    CHECK_EQ(db.misses(), 1ull);
+}
